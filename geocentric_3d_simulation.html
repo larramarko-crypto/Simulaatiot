@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maakeskinen 3D-kehämalli</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #0b0f17; color: #eef2f7; }
+    .hud { position: fixed; top: 12px; left: 12px; background: rgba(19,26,38,0.92); padding: 14px; border-radius: 10px; border: 1px solid #253247; max-width: 340px; z-index: 10; }
+    a { color: #58a6ff; text-decoration: none; font-size: 0.9rem; }
+    select, button { margin-top: 8px; padding: 6px 10px; border-radius: 6px; border: 1px solid #253247; background: #0d131d; color: #eef2f7; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <a href="index.html">← Etusivulle</a>
+    <h1 style="font-size:1.15rem;margin:6px 0;">Maakeskinen 3D-kehämalli</h1>
+    <p style="font-size:0.85rem;color:#9fb0c7;margin:0;">Maa origossa (0,0,0). Kohteet 1613-joukko, Uranus, Neptunus, Pluto ja 440+ hierarkkista kuuta.</p>
+    <label style="display:block;margin-top:8px;font-size:0.85rem;">Suodatin:
+      <select id="filterSel">
+        <option value="planets_pluto">Planeetat + Pluto</option>
+        <option value="1613">1613-järjestelmä</option>
+        <option value="major_moons">Planeetat + Pluto + Pääkuut</option>
+        <option value="all_440">Kaikki (Planeetat, Pluto ja 440+ kuuta)</option>
+      </select>
+    </label>
+    <button id="toggleBtn">Tauko / Jatka</button>
+    <div id="telemetry" style="margin-top:10px;font-size:0.8rem;font-family:monospace;color:#cfe0f5;"></div>
+  </div>
+  <canvas id="scene"></canvas>
+
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script>
+    const canvas = document.getElementById("scene");
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 26, 48);
+    camera.lookAt(0, 0, 0);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    const earthMesh = new THREE.Mesh(new THREE.SphereGeometry(1.1, 20, 20), new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+    scene.add(earthMesh);
+
+    const bodies = [
+      { name: "Aurinko", r: 12, speed: 0.8, inc: 0.0, color: 0xfbbf24, size: 1.5, group: "1613" },
+      { name: "Merkurius", r: 6, speed: 1.7, inc: 0.08, color: 0x9ca3af, size: 0.45, group: "1613" },
+      { name: "Venus", r: 9, speed: 1.2, inc: 0.04, color: 0xf59e0b, size: 0.75, group: "1613" },
+      { name: "Mars", r: 16, speed: 0.55, inc: 0.05, color: 0xef4444, size: 0.6, group: "1613" },
+      { name: "Jupiter", r: 22, speed: 0.25, inc: 0.03, color: 0xd97706, size: 1.1, group: "1613" },
+      { name: "Saturnus", r: 28, speed: 0.15, inc: 0.04, color: 0xfde047, size: 0.95, group: "1613" },
+      { name: "Uranus", r: 34, speed: 0.1, inc: 0.02, color: 0x22d3ee, size: 0.8, group: "planets_pluto" },
+      { name: "Neptunus", r: 40, speed: 0.07, inc: 0.03, color: 0x2563eb, size: 0.8, group: "planets_pluto" },
+      { name: "Pluto", r: 45, speed: 0.05, inc: 0.28, color: 0xc084fc, size: 0.4, group: "planets_pluto" }
+    ];
+
+    const extraMoons = [];
+    for (let i = 0; i < 440; i++) {
+      const host = bodies[4 + (i % 5)];
+      extraMoons.push({
+        name: "Kuu-" + (i + 1),
+        host,
+        orbitR: 1.4 + (i % 9) * 0.22,
+        speed: 1.5 + (i % 7) * 0.4,
+        phase: i * 0.37,
+        group: i < 31 ? "major_moons" : "all_440"
+      });
+    }
+
+    const meshes = bodies.map(b => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(b.size, 14, 14), new THREE.MeshBasicMaterial({ color: b.color }));
+      scene.add(m);
+      return { data: b, mesh: m };
+    });
+
+    const moonGeo = new THREE.SphereGeometry(0.14, 8, 8);
+    const moonMat = new THREE.MeshBasicMaterial({ color: 0xcbd5e1 });
+    const moonMeshes = extraMoons.map(mo => {
+      const m = new THREE.Mesh(moonGeo, moonMat);
+      scene.add(m);
+      return { data: mo, mesh: m };
+    });
+
+    let running = true, t = 0;
+    document.getElementById("toggleBtn").onclick = () => running = !running;
+
+    function isVisible(group) {
+      const f = document.getElementById("filterSel").value;
+      if (f === "all_440") return true;
+      if (f === "major_moons") return group !== "all_440";
+      if (f === "planets_pluto") return group === "1613" || group === "planets_pluto";
+      return group === "1613";
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (running) t += 0.015;
+      meshes.forEach(({ data, mesh }) => {
+        mesh.visible = isVisible(data.group);
+        const ang = t * data.speed;
+        const x = Math.cos(ang) * data.r;
+        const z = Math.sin(ang) * data.r;
+        const y = Math.sin(ang) * Math.sin(data.inc) * data.r;
+        mesh.position.set(x, y, z);
+      });
+      moonMeshes.forEach(({ data, mesh }) => {
+        mesh.visible = isVisible(data.group);
+        if (!mesh.visible) return;
+        const hostIdx = bodies.indexOf(data.host);
+        const hp = meshes[hostIdx].mesh.position;
+        const ma = t * data.speed + data.phase;
+        mesh.position.set(hp.x + Math.cos(ma) * data.orbitR, hp.y + Math.sin(ma) * 0.25, hp.z + Math.sin(ma) * data.orbitR);
+      });
+      const sunP = meshes[0].mesh.position;
+      const rSun = Math.hypot(sunP.x, sunP.y, sunP.z).toFixed(2);
+      document.getElementById("telemetry").textContent =
+        `t=${t.toFixed(2)} | Maa=(0.00,0.00,0.00) | Aurinko r=${rSun} | z_red=${(rSun * 0.002).toFixed(4)}`;
+      renderer.render(scene, camera);
+    }
+    animate();
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
